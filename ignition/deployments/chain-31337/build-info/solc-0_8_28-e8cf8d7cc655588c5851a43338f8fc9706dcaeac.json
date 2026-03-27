@@ -1,0 +1,39 @@
+{
+  "_format": "hh3-sol-build-info-1",
+  "id": "solc-0_8_28-e8cf8d7cc655588c5851a43338f8fc9706dcaeac",
+  "solcVersion": "0.8.28",
+  "solcLongVersion": "0.8.28+commit.7893614a",
+  "userSourceNameMap": {
+    "contracts/quality.sol": "project/contracts/quality.sol"
+  },
+  "input": {
+    "language": "Solidity",
+    "settings": {
+      "evmVersion": "cancun",
+      "optimizer": {
+        "enabled": true,
+        "runs": 200
+      },
+      "outputSelection": {
+        "*": {
+          "": [
+            "ast"
+          ],
+          "*": [
+            "abi",
+            "evm.bytecode",
+            "evm.deployedBytecode",
+            "evm.methodIdentifiers",
+            "metadata"
+          ]
+        }
+      },
+      "remappings": []
+    },
+    "sources": {
+      "project/contracts/quality.sol": {
+        "content": "// SPDX-License-Identifier: MIT\r\npragma solidity ^0.8.20;\r\n\r\ncontract QualityContract {\r\n\r\n    address public owner;\r\n\r\n    constructor() {\r\n        owner = msg.sender;\r\n    }\r\n\r\n    // Structure to store item quality details\r\n    struct Item {\r\n        uint256 id;\r\n        string name;\r\n        string description;\r\n        bool isApproved;\r\n        address inspector;\r\n    }\r\n\r\n    mapping(uint256 => Item) public items;\r\n    uint256 public itemCount;\r\n\r\n    // Events\r\n    event ItemAdded(uint256 id, string name);\r\n    event ItemInspected(uint256 id, bool status, address inspector);\r\n\r\n    // Modifier for owner\r\n    modifier onlyOwner() {\r\n        require(msg.sender == owner, \"Only owner allowed\");\r\n        _;\r\n    }\r\n\r\n    // Add new item\r\n    function addItem(string memory _name, string memory _description) public onlyOwner {\r\n        itemCount++;\r\n        items[itemCount] = Item(itemCount, _name, _description, false, address(0));\r\n        emit ItemAdded(itemCount, _name);\r\n    }\r\n\r\n    // Inspect and approve/reject item\r\n    function inspectItem(uint256 _id, bool _status) public {\r\n        require(_id > 0 && _id <= itemCount, \"Invalid ID\");\r\n\r\n        items[_id].isApproved = _status;\r\n        items[_id].inspector = msg.sender;\r\n\r\n        emit ItemInspected(_id, _status, msg.sender);\r\n    }\r\n\r\n    // Get item details\r\n    function getItem(uint256 _id) public view returns (\r\n        uint256, string memory, string memory, bool, address\r\n    ) {\r\n        Item memory item = items[_id];\r\n        return (\r\n            item.id,\r\n            item.name,\r\n            item.description,\r\n            item.isApproved,\r\n            item.inspector\r\n        );\r\n    }\r\n}"
+      }
+    }
+  }
+}

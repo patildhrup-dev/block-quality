@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>QualityChain | Product Verification</title>
+  <link rel="stylesheet" href="index.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <script src="https://cdn.jsdelivr.net/npm/web3@1.8.2/dist/web3.min.js"></script>
+</head>
+
+<body>
+  <div class="container">
+
+    <header>
+      <h1>QualityChain</h1>
+      <p class="subtitle">Secure & Transparent Product Quality Tracking</p>
+      <div id="walletStatus" class="wallet-status">
+        <span class="status-dot"></span>
+        <span id="account">Wallet Not Connected</span>
+      </div>
+      <div id="ownerStatus" style="font-size: 0.85rem; color: var(--text); margin-top: 6px; font-weight: 600;">
+        Role: <span id="contractOwner" style="color: var(--muted);">Not Connected</span>
+      </div>
+    </header>
+
+    <div class="card center">
+      <button id="connectBtn" onclick="connectWallet()">
+        <i class="fa-solid fa-wallet"></i>
+        <span>Connect MetaMask</span>
+      </button>
+    </div>
+
+    <div class="grid">
+      <section class="card">
+        <h2><i class="fa-solid fa-plus-circle"></i> Add New Product</h2>
+        <label for="name">Product Name</label>
+        <input type="text" id="name" placeholder="e.g. Premium Laptop Pro">
+
+        <label for="desc">Package/Batch Description</label>
+        <input type="text" id="desc" placeholder="e.g. Batch #A102 - 2024 production">
+
+        <button id="addBtn" onclick="addItem()">
+          <span id="addBtnText">Add to Blockchain</span>
+          <div id="addLoading" class="loading-spinner" style="display: none;"></div>
+        </button>
+      </section>
+
+      <section class="card">
+        <h2><i class="fa-solid fa-magnifying-glass"></i> Verify Quality</h2>
+        <label for="itemId">Product ID</label>
+        <input type="number" id="itemId" placeholder="Enter ID (e.g. 1)">
+
+        <button id="checkBtn" onclick="getItem()">
+          <span>Check Status</span>
+        </button>
+
+        <div id="statusDisplay" class="status-display">
+          <div class="center" style="color: var(--muted); margin-top: 10px;">Enter an ID to verify</div>
+        </div>
+      </section>
+    </div>
+
+    <section class="card">
+      <h2><i class="fa-solid fa-user-check"></i> Quality Control Panel (Inspectors)</h2>
+      <div class="grid" style="grid-template-columns: 1fr 1fr; gap: 20px;">
+        <div>
+          <label for="inspectId">Product ID to Inspect</label>
+          <input type="number" id="inspectId" placeholder="ID">
+        </div>
+        <div>
+          <label for="decision">Verification Verdict</label>
+          <select id="decision">
+            <option value="true">Approve (Quality Met)</option>
+            <option value="false">Reject (Faulty/Unmet)</option>
+          </select>
+        </div>
+      </div>
+
+      <button id="inspectBtn" onclick="inspect()">
+        <span id="inspectBtnText">Submit Verification</span>
+        <div id="inspectLoading" class="loading-spinner" style="display: none;"></div>
+      </button>
+    </section>
+  </div>
+
+  <script>
+    let web3;
+    let contract;
+    let account;
+
+    const deployments = {
+      "0x7a69": {
+        name: "Hardhat Localhost",
+        contractAddress: "0x8464135c8F25Da09e49BC8782676a84730C318bC",
+        inspectorAddress: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
+      }
+    };
+
+    const abi = [
+      {
+        "inputs": [{ "internalType": "string", "name": "_name", "type": "string" }, { "internalType": "string", "name": "_description", "type": "string" }],
+        "name": "addItem",
+        "outputs": [],
+        "stateMutability": "nonpayable",
+        "type": "function"
+      },
+      {
+        "inputs": [{ "internalType": "uint256", "name": "_id", "type": "uint256" }],
+        "name": "getItem",
+        "outputs": [
+          { "internalType": "uint256", "type": "uint256" },
+          { "internalType": "string", "type": "string" },
+          { "internalType": "string", "type": "string" },
+          { "internalType": "bool", "type": "bool" },
+          { "internalType": "address", "type": "address" }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [],
+        "name": "owner",
+        "outputs": [{ "internalType": "address", "name": "", "type": "address" }],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [{ "internalType": "uint256", "name": "_id", "type": "uint256" }, { "internalType": "bool", "name": "_status", "type": "bool" }],
+        "name": "inspectItem",
+        "outputs": [],
+        "stateMutability": "nonpayable",
+        "type": "function"
+      },
+      {
+        "inputs": [],
+        "name": "itemCount",
+        "outputs": [{ "internalType": "uint256", "name": "", "type": "uint256" }],
+        "stateMutability": "view",
+        "type": "function"
+      }
+    ];
+
+    async function connectWallet() {
+      if (!window.ethereum) {
+        alert("Please install MetaMask extension!");
+        return;
+      }
+
+      try {
+        web3 = new Web3(window.ethereum);
+        const accounts = await ethereum.request({ method: "eth_requestAccounts" });
+        const chainId = await ethereum.request({ method: "eth_chainId" });
+        const deployment = deployments[chainId];
+
+        if (!deployment) {
+          throw new Error(`Unsupported network ${chainId}. Switch MetaMask to Hardhat Localhost (chainId 31337).`);
+        }
+
+        account = accounts[0];
+        const contractCode = await web3.eth.getCode(deployment.contractAddress);
+
+        if (!contractCode || contractCode === "0x") {
+          throw new Error(`No QualityContract found at ${deployment.contractAddress} on ${deployment.name}. Start Hardhat and deploy the contract before connecting.`);
+        }
+
+        contract = new web3.eth.Contract(abi, deployment.contractAddress);
+
+        document.getElementById("account").innerText = `${account.substring(0, 6)}...${account.substring(38)}`;
+        document.getElementById("walletStatus").classList.add("connected");
+
+        const btn = document.getElementById("connectBtn");
+        btn.innerHTML = '<i class="fa-solid fa-check"></i> Connected';
+        btn.style.background = "rgba(16, 185, 129, 0.2)";
+        btn.style.color = "#10b981";
+        btn.style.border = "1px solid #10b981";
+        btn.disabled = true;
+
+        const contractOwner = await contract.methods.owner().call();
+
+        let roleText = "Observer (Read-Only)";
+        let color = "var(--muted)";
+
+        if (account.toLowerCase() === contractOwner.toLowerCase()) {
+          roleText = "Quality Items (Owner) - Can Add Items";
+          color = "#10b981";
+        } else if (account.toLowerCase() === deployment.inspectorAddress.toLowerCase()) {
+          roleText = "Quality Inspector (Verifier) - Can Approve/Reject";
+          color = "#38bdf8";
+        }
+
+        const roleSpan = document.getElementById("contractOwner");
+        roleSpan.innerText = roleText;
+        roleSpan.style.color = color;
+      } catch (error) {
+        console.error(error);
+        showNotification("Error connecting wallet: " + error.message, "danger");
+      }
+    }
+
+    async function addItem() {
+      if (!contract) return alert("Connect wallet first!");
+
+      const name = document.getElementById("name").value;
+      const desc = document.getElementById("desc").value;
+      if (!name || !desc) return alert("Please fill all fields!");
+
+      toggleLoading("add", true);
+
+      try {
+        await contract.methods.addItem(name, desc).send({ from: account, gas: 500000 });
+
+        const newId = await contract.methods.itemCount().call();
+        showNotification("Product Added Successfully! ID: " + newId, "success");
+
+        document.getElementById("name").value = "";
+        document.getElementById("desc").value = "";
+      } catch (error) {
+        console.error(error);
+        showNotification("Transaction Failed!", "danger");
+      } finally {
+        toggleLoading("add", false);
+      }
+    }
+
+    async function inspect() {
+      if (!contract) return alert("Connect wallet first!");
+
+      const id = document.getElementById("inspectId").value;
+      const decision = document.getElementById("decision").value === "true";
+      if (!id) return alert("Please enter Product ID!");
+
+      toggleLoading("inspect", true);
+
+      try {
+        await contract.methods.inspectItem(id, decision).send({ from: account, gas: 500000 });
+        showNotification("Verification Submitted!", "success");
+
+        if (id === document.getElementById("itemId").value) {
+          getItem();
+        }
+      } catch (error) {
+        console.error(error);
+        showNotification("Verification Failed!", "danger");
+      } finally {
+        toggleLoading("inspect", false);
+      }
+    }
+
+    async function getItem() {
+      if (!contract) return alert("Connect wallet first!");
+
+      const id = document.getElementById("itemId").value;
+      if (!id) return;
+
+      try {
+        const result = await contract.methods.getItem(id).call();
+        const display = document.getElementById("statusDisplay");
+
+        const statusLabel = result[1] === ""
+          ? "ID Not Found"
+          : (result[3]
+            ? "APPROVED"
+            : (result[4] === "0x0000000000000000000000000000000000000000" ? "PENDING" : "REJECTED"));
+        const badgeClass = result[3]
+          ? "badge-success"
+          : (result[4] === "0x0000000000000000000000000000000000000000" ? "badge-pending" : "badge-danger");
+
+        display.innerHTML = `
+          <div class="status-item">
+            <span class="label">Product Name</span>
+            <span class="value">${result[1] || "N/A"}</span>
+          </div>
+          <div class="status-item">
+            <span class="label">Description</span>
+            <span class="value">${result[2] || "N/A"}</span>
+          </div>
+          <div class="status-item">
+            <span class="label">Status</span>
+            <span class="badge ${badgeClass}">${statusLabel}</span>
+          </div>
+          <div class="status-item">
+            <span class="label">Verified By</span>
+            <span class="value">${result[4] === "0x0000000000000000000000000000000000000000" ? "Not Yet Verified" : result[4]}</span>
+          </div>
+        `;
+      } catch (error) {
+        console.error(error);
+        showNotification("Could not fetch product data", "danger");
+      }
+    }
+
+    function toggleLoading(action, isLoading) {
+      const btnText = document.getElementById(action + "BtnText");
+      const spinner = document.getElementById(action + "Loading");
+      const btn = document.getElementById(action + "Btn");
+
+      if (isLoading) {
+        btnText.style.display = "none";
+        spinner.style.display = "block";
+        btn.disabled = true;
+      } else {
+        btnText.style.display = "block";
+        spinner.style.display = "none";
+        btn.disabled = false;
+      }
+    }
+
+    function showNotification(msg, type) {
+      alert(msg);
+    }
+
+    if (window.ethereum) {
+      window.ethereum.on("accountsChanged", function () {
+        window.location.reload();
+      });
+
+      window.ethereum.on("chainChanged", function () {
+        window.location.reload();
+      });
+    }
+  </script>
+
+</body>
+
+</html>
